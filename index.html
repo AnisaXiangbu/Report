@@ -1,0 +1,1657 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Xiangbu Sales Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script> <!-- Chart.js -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap');
+
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: #f8fafc;
+        }
+
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+        }
+
+        /* PRINT STYLES FOR REPORTING */
+        @media print {
+            body {
+                background: white !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                overflow: visible !important;
+            }
+
+            /* Hide UI elements */
+            nav button,
+            #tabs-container button,
+            input#rate-input,
+            p.text-xs.text-slate-500,
+            /* exchange rate label */
+            .upload-section,
+            .search-section,
+            footer,
+            .no-print {
+                display: none !important;
+            }
+
+            /* Main Layout Adjustments */
+            main {
+                max-width: 100% !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                display: block !important;
+            }
+
+            /* Cards */
+            .glass-panel,
+            .bg-white {
+                border: none !important;
+                box-shadow: none !important;
+                background: white !important;
+            }
+
+            /* CRITICAL: FIX SCROLLBARS & CUTOFF IN PRINT */
+            .overflow-x-auto,
+            #full-chart-container,
+            #chart-wrapper-print {
+                overflow: visible !important;
+                height: auto !important;
+                display: block !important;
+                width: 100% !important;
+            }
+
+            /* Chart Chunks Separation */
+            #full-chart-container>div {
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
+                margin-bottom: 20px !important;
+                display: block !important;
+            }
+
+            /* Canvas handling */
+            canvas {
+                max-width: 100% !important;
+                width: 100% !important;
+                height: auto !important;
+                /* Allow natural height */
+            }
+
+            /* Add Report Header */
+            nav {
+                border-bottom: 2px solid #e2e8f0 !important;
+                margin-bottom: 20px !important;
+            }
+        }
+
+        th,
+        td {
+            white-space: nowrap;
+        }
+    </style>
+</head>
+
+<body class="bg-slate-100 min-h-screen font-sans text-slate-800">
+
+    <!-- NAVBAR -->
+    <nav class="bg-white border-b border-slate-200">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16">
+                <div class="flex items-center gap-3">
+                    <!-- XIANGBU GROUP LOGO -->
+                    <div class="flex items-center">
+                        <svg width="48" height="48" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+                            <!-- Pagoda Icon -->
+                            <circle cx="50" cy="50" r="45" fill="#D97641" stroke="#D97641" stroke-width="4" />
+                            <g fill="#FFF">
+                                <!-- Pagoda tiers -->
+                                <rect x="35" y="30" width="30" height="4" rx="1" />
+                                <rect x="30" y="36" width="40" height="4" rx="1" />
+                                <rect x="35" y="42" width="30" height="4" rx="1" />
+                                <rect x="30" y="48" width="40" height="4" rx="1" />
+                                <rect x="35" y="54" width="30" height="4" rx="1" />
+                                <rect x="30" y="60" width="40" height="4" rx="1" />
+                                <rect x="40" y="66" width="20" height="8" rx="1" />
+                            </g>
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="font-bold text-lg leading-tight text-[#D97641]">Xiangbu Group</h1>
+                        <p class="text-[10px] text-slate-400 font-medium tracking-wide">SALES SUMMARY DASHBOARD</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-4">
+                    <!-- TABS CONTAINER -->
+                    <div id="tabs-container" class="flex bg-slate-100 p-1 rounded-lg">
+                        <!-- Tabs injected via JS -->
+                    </div>
+
+                    <div class="text-right hidden sm:block">
+                        <p class="text-xs text-slate-500">Exchange Rate (RMB)</p>
+                        <input type="number" id="rate-input" value="7.1" step="0.1"
+                            class="text-sm font-bold w-16 text-right border-b border-slate-300 focus:outline-none focus:border-blue-500 bg-transparent"
+                            onchange="recalculateAll()">
+                    </div>
+                    <button onclick="triggerMasterImport()"
+                        class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded text-sm font-medium flex items-center gap-2 transition-colors shadow-sm"
+                        title="Import File Master dari HO CN">
+                        <i data-lucide="file-up" class="w-4 h-4"></i> Import Master CN
+                    </button>
+                    <button onclick="clearAllData()"
+                        class="bg-red-500 hover:bg-red-600 text-white px-3 py-2 rounded text-sm font-medium flex items-center gap-2 transition-colors shadow-sm"
+                        title="Reset semua data">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i> Clear Data
+                    </button>
+                    <button onclick="exportToExcel()"
+                        class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded text-sm font-medium flex items-center gap-2 transition-colors shadow-sm">
+                        <i data-lucide="download" class="w-4 h-4"></i> Export Excel
+                    </button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- CONTENT -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+        <!-- STATS & UPLOAD -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <!-- Stats Cards -->
+            <div class="glass-panel p-5 rounded-xl border-l-4 border-blue-500">
+                <p class="text-xs font-bold text-slate-400 uppercase">Total Orders</p>
+                <h3 class="text-2xl font-bold mt-1" id="stat-count">0</h3>
+            </div>
+            <div class="glass-panel p-5 rounded-xl border-l-4 border-emerald-500">
+                <p class="text-xs font-bold text-slate-400 uppercase">Total Value (USD)</p>
+                <h3 class="text-2xl font-bold mt-1 text-emerald-600" id="stat-usd">$0</h3>
+            </div>
+        </div>
+
+        <!-- CUSTOMER INSIGHTS KPIs (ROW 2) -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+            <div class="glass-panel p-5 rounded-xl border-l-4 border-cyan-500">
+                <p class="text-xs font-bold text-slate-400 uppercase">👥 Total Customers</p>
+                <h3 class="text-2xl font-bold mt-1 text-cyan-600" id="stat-customers">0</h3>
+            </div>
+            <div class="glass-panel p-5 rounded-xl border-l-4 border-orange-500">
+                <p class="text-xs font-bold text-slate-400 uppercase">🛍️ Total Buyers</p>
+                <h3 class="text-2xl font-bold mt-1 text-orange-600" id="stat-buyers">0</h3>
+            </div>
+            <div class="glass-panel p-5 rounded-xl border-l-4 border-amber-500">
+                <p class="text-xs font-bold text-slate-400 uppercase">💰 Top Customer</p>
+                <h3 class="text-sm font-bold mt-1 text-amber-600" id="stat-top-customer">-</h3>
+                <p class="text-xs text-slate-500 mt-1" id="stat-top-amount">$0</p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+            <!-- Space for future use or can be removed if grid is adjusted -->
+        </div>
+
+        <!-- Hidden Input for Master File Import -->
+        <input type="file" id="master-file-input" accept=".xlsx, .xls" style="display:none"
+            onchange="handleMasterFileImport(this)">
+
+        <!-- Import Preview Modal -->
+        <div id="import-modal"
+            class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-4 backdrop-blur-sm">
+            <div class="bg-white w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+                <div class="p-4 bg-gradient-to-r from-blue-600 to-blue-700 flex justify-between items-center">
+                    <div>
+                        <h3 class="font-bold text-white text-lg">📥 Import Preview - File Master CN</h3>
+                        <p class="text-xs text-blue-100 mt-1">Review data sebelum import ke DETAIL sheet</p>
+                    </div>
+                    <button onclick="closeImportModal()"
+                        class="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition">
+                        <i data-lucide="x" class="w-5 h-5 text-white"></i>
+                    </button>
+                </div>
+                <div class="flex-1 overflow-y-auto p-6">
+                    <div class="mb-4 bg-yellow-50 border border-yellow-200 rounded-lg p-3">
+                        <p class="text-xs text-yellow-800">
+                            <span class="font-bold">⚠️ Perhatian:</span> Kolom <strong>Category, Nomination, Incentive
+                                Rate, Incentive Amount</strong> akan kosong.
+                            Anda harus mengisi manual setelah import (untuk perhitungan komisi).
+                        </p>
+                    </div>
+                    <div id="preview-content" class="text-sm">
+                        <!-- Preview will be injected here -->
+                    </div>
+                </div>
+                <div class="p-4 border-t border-slate-200 bg-slate-50 flex justify-between items-center">
+                    <div class="flex items-center gap-2">
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input type="radio" name="import-mode" value="replace" checked
+                                class="w-4 h-4 text-blue-600">
+                            <span class="text-sm font-medium text-slate-700">Replace (Ganti semua data)</span>
+                        </label>
+                        <label class="flex items-center gap-2 cursor-pointer ml-4">
+                            <input type="radio" name="import-mode" value="append" class="w-4 h-4 text-blue-600">
+                            <span class="text-sm font-medium text-slate-700">Append (Tambah ke data)</span>
+                        </label>
+                    </div>
+                    <div class="flex gap-2">
+                        <button onclick="closeImportModal()"
+                            class="px-4 py-2 bg-slate-200 text-slate-700 text-sm font-bold rounded-lg hover:bg-slate-300 transition">Batal</button>
+                        <button onclick="confirmImport()"
+                            class="px-6 py-2 bg-blue-600 text-white text-sm font-bold rounded-lg hover:bg-blue-700 transition shadow-sm">✅
+                            Confirm Import</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TABLE SECTION -->
+        <div class="glass-panel rounded-xl overflow-hidden shadow-lg flex flex-col h-[600px]">
+            <!-- Toolbar -->
+            <div class="p-4 border-b border-slate-100 flex items-center justify-between bg-white/50">
+                <div class="flex items-center gap-2">
+                    <div class="relative">
+                        <i data-lucide="search"
+                            class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                        <input type="text" id="search-input" placeholder="Search customer, item..."
+                            class="pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-full text-sm focus:ring-2 focus:ring-blue-100 focus:border-blue-400 w-64 transition-all"
+                            oninput="filterTable()">
+                    </div>
+                    <select id="sort-select" onchange="sortData()"
+                        class="text-sm border-none bg-transparent font-medium text-slate-600 focus:ring-0">
+                        <option value="etd_asc">Sort by ETD (Termuda)</option>
+                        <option value="etd_desc">Sort by ETD (Terlama)</option>
+                        <option value="amount_desc">Sort by Amount (High-Low)</option>
+                    </select>
+                </div>
+                <div class="text-xs text-slate-400">
+                    Showing <span id="row-count" class="font-bold text-slate-700">0</span> records
+                </div>
+            </div>
+
+            <!-- Table Container -->
+            <div class="flex-1 overflow-auto bg-white" id="table-wrapper">
+
+                <!-- SPECIALIZED TABLE (DETAIL) -->
+                <table id="table-detail" class="w-full text-sm text-left hidden">
+                    <thead class="bg-slate-50 text-slate-500 font-medium sticky top-0 z-10 shadow-sm">
+                        <tr>
+                            <th class="px-4 py-3 border-b">No</th>
+                            <th class="px-4 py-3 border-b">Sales</th>
+                            <th class="px-4 py-3 border-b">Month</th>
+                            <th class="px-4 py-3 border-b text-blue-600">ETD (Date)</th> <!-- Key Column -->
+                            <th class="px-4 py-3 border-b">Customer</th>
+                            <th class="px-4 py-3 border-b">PI No</th>
+                            <th class="px-4 py-3 border-b">Item Code</th>
+                            <th class="px-4 py-3 border-b text-right">Qty</th>
+                            <th class="px-4 py-3 border-b text-xs">Unit</th>
+                            <th class="px-4 py-3 border-b">Buyer</th>
+                            <th class="px-4 py-3 border-b text-right">Price</th>
+                            <th class="px-4 py-3 border-b text-xs">Curr</th>
+                            <th class="px-4 py-3 border-b text-right">Order Amount (USD)</th>
+                            <th class="px-4 py-3 border-b text-right bg-yellow-50 text-yellow-700">RMB Amount
+                                (Formula)
+                            </th>
+                            <th class="px-4 py-3 border-b">Category</th>
+                            <th class="px-4 py-3 border-b text-xs">Nomination</th>
+                            <th class="px-4 py-3 border-b text-right text-xs">Rate</th>
+                            <th class="px-4 py-3 border-b text-right bg-green-50 text-green-700">Incentive (Formula)
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody id="table-body" class="divide-y divide-slate-100">
+                        <!-- Rows injected via JS -->
+                    </tbody>
+                </table>
+
+                <!-- GENERIC TABLE (Other Sheets) -->
+                <table id="table-generic" class="w-full text-sm text-left hidden">
+                    <thead class="bg-slate-50 text-slate-500 font-medium sticky top-0 z-10 shadow-sm">
+                        <tr id="generic-header"></tr>
+                    </thead>
+                    <tbody id="generic-body" class="divide-y divide-slate-100"></tbody>
+                </table>
+
+                <!-- CHART CONTAINER (Hidden by default) -->
+                <div id="chart-view" class="hidden p-8 bg-white space-y-8">
+                    <!-- Monthly Trend Chart -->
+                    <div class="bg-white rounded-xl border border-slate-200 p-6">
+                        <h3 class="text-lg font-bold text-slate-800 mb-4">📈 Monthly Orders Trend (JAN-DEC)</h3>
+                        <div class="w-full h-[350px]">
+                            <canvas id="monthlyTrendChart"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- Top 10 Customers Chart -->
+                    <div class="bg-white rounded-xl border border-slate-200 p-6">
+                        <h3 class="text-lg font-bold text-slate-800 mb-4">🏆 Top 10 Customers by Total Orders</h3>
+                        <div class="w-full h-[400px]">
+                            <canvas id="topCustomersChart"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- Customer Concentration Chart (NEW) -->
+                    <div class="bg-white rounded-xl border border-slate-200 p-6">
+                        <h3 class="text-lg font-bold text-slate-800 mb-4">🎯 Customer Concentration Analysis</h3>
+                        <div class="w-full h-[350px] flex items-center justify-center">
+                            <canvas id="concentrationChart"></canvas>
+                        </div>
+                        <div class="mt-4 p-3 bg-blue-50 rounded-lg">
+                            <p class="text-xs text-blue-800 font-medium" id="concentration-insight">
+                                Loading concentration analysis...
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- FULL YEARLY BREAKDOWN (FOR HO REPORT) -->
+                    <div class="col-span-full bg-white rounded-xl border border-slate-200 p-6 mt-8">
+                        <div class="flex justify-between items-center mb-6">
+                            <div>
+                                <h3 class="text-lg font-bold text-slate-800">📋 FULL YEARLY BREAKDOWN (All Customers)
+                                </h3>
+                                <p class="text-sm text-slate-500">Breakdown order per customer per bulan (For Head
+                                    Office Report)</p>
+                            </div>
+                        </div>
+
+                        <div id="chart-wrapper-print" class="w-full overflow-x-auto">
+                            <!-- Helper message if no data -->
+                            <div id="full-chart-container" class="w-full relative min-h-[500px]">
+                                <canvas id="fullBreakdownChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <p class="text-xs text-slate-400 text-center mt-4">
+                        *Data from imported Master File CN
+                    </p>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <script>
+        lucide.createIcons();
+
+        let allSheetsData = {}; // Stores all sheets
+        let currentSheet = 'DETAIL'; // Default
+
+        // Aliases for DETAIL logic
+        let globalData = [];
+        let filteredData = [];
+
+        // INIT
+        window.addEventListener('DOMContentLoaded', () => {
+            if (typeof PRELOADED_DATA !== 'undefined') {
+                allSheetsData = PRELOADED_DATA;
+
+                // Init Tabs
+                renderTabs();
+
+                // Open Default
+                if (allSheetsData['DETAIL']) {
+                    switchTab('DETAIL');
+                } else {
+                    // Fallback to first sheet
+                    const firstKey = Object.keys(allSheetsData)[0];
+                    if (firstKey) switchTab(firstKey);
+                }
+            } else {
+                // NO PRELOADED DATA - Initialize empty
+                console.log('📭 No preloaded data - starting fresh');
+                allSheetsData = { 'DETAIL': [] };
+                globalData = [];
+                filteredData = [];
+
+                // Render empty tabs
+                renderTabs();
+                switchTab('DETAIL'); // Will show empty table
+            }
+        });
+
+        function renderTabs() {
+            const container = document.getElementById('tabs-container');
+            container.innerHTML = '';
+
+            // Always add data sheet tabs
+            Object.keys(allSheetsData).forEach(sheetName => {
+                const btn = document.createElement('button');
+                btn.className = `px-3 py-1.5 text-xs font-bold rounded transition-colors ${sheetName === currentSheet ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`;
+                btn.innerText = sheetName;
+                btn.onclick = () => switchTab(sheetName);
+                container.appendChild(btn);
+            });
+
+            // Always add CHART tab (virtual tab for analytics)
+            const chartBtn = document.createElement('button');
+            chartBtn.className = `px-3 py-1.5 text-xs font-bold rounded transition-colors ${currentSheet === 'CHART' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`;
+            chartBtn.innerHTML = '📊 CHART';
+            chartBtn.onclick = () => switchTab('CHART');
+            container.appendChild(chartBtn);
+        }
+
+        function switchTab(sheetName) {
+            currentSheet = sheetName;
+
+            // Highlight Tab logic
+            Array.from(document.getElementById('tabs-container').children).forEach(btn => {
+                if (btn.innerText === sheetName) {
+                    btn.className = 'px-3 py-1.5 text-xs font-bold rounded transition-colors bg-white text-blue-600 shadow-sm';
+                } else {
+                    btn.className = 'px-3 py-1.5 text-xs font-bold rounded transition-colors text-slate-500 hover:text-slate-700';
+                }
+            });
+
+            // Toggle Tables
+            const detailTable = document.getElementById('table-detail');
+            const genericTable = document.getElementById('table-generic');
+            const chartView = document.getElementById('chart-view');
+            const toolbar = document.querySelector('.flex.items-center.justify-between.bg-white\\/50');
+
+            // Reset visibilities
+            detailTable.classList.add('hidden');
+            genericTable.classList.add('hidden');
+            chartView.classList.add('hidden');
+
+            if (sheetName === 'DETAIL') {
+                detailTable.classList.remove('hidden');
+                toolbar.style.opacity = '1';
+                toolbar.style.pointerEvents = 'auto';
+                globalData = allSheetsData['DETAIL'] || []; // NULL SAFETY
+                recalculateAll();
+            }
+            else if (sheetName === 'CHART' || sheetName.includes('Chart') || sheetName.includes('Bar')) {
+                // CHART TAB - Show analytics charts
+                chartView.classList.remove('hidden');
+                toolbar.style.opacity = '0.5';
+                toolbar.style.pointerEvents = 'none';
+                renderChart();
+            }
+            else {
+                genericTable.classList.remove('hidden');
+                toolbar.style.opacity = '0.5';
+                toolbar.style.pointerEvents = 'none';
+                renderGenericTable(sheetName);
+            }
+        }
+
+        // --- CHART LOGIC ---
+        let monthlyTrendChart = null;
+        let topCustomersChart = null;
+        let concentrationChart = null;
+        let fullBreakdownChart = null;
+
+        function renderChart() {
+            const detailData = allSheetsData['DETAIL'] || globalData;
+            if (!detailData || detailData.length === 0) return;
+
+            // Excel Chart Colors for months
+            const excelMonthColors = {
+                '1': '#4472C4', '2': '#ED7D31', '3': '#A5A5A5', '4': '#FFC000',
+                '5': '#5B9BD5', '6': '#70AD47', '7': '#264478', '8': '#9E480E',
+                '9': '#636363', '10': '#997300', '11': '#255E91', '12': '#43682B'
+            };
+
+            // Aggregate by Month (from ETD)
+            const monthCounts = {};
+            detailData.forEach(row => {
+                let d = row.etd || row.order_date;
+                if (d && d !== 'NaT') {
+                    const dateObj = new Date(d);
+                    if (!isNaN(dateObj)) {
+                        const monthNum = dateObj.getMonth() + 1; // 1-12
+                        const monthKey = dateObj.toLocaleString('default', { month: 'short' }); // "Jan", "Feb"...
+                        monthCounts[monthKey] = (monthCounts[monthKey] || { count: 0, num: monthNum });
+                        monthCounts[monthKey].count++;
+                    }
+                }
+            });
+
+            // Sort months chronologically
+            const sortedMonths = Object.keys(monthCounts).sort((a, b) =>
+                monthCounts[a].num - monthCounts[b].num
+            );
+            const monthValues = sortedMonths.map(m => monthCounts[m].count);
+            const monthColors = sortedMonths.map(m => excelMonthColors[monthCounts[m].num]);
+
+            // Aggregate by Customer
+            const customerTotals = {};
+            detailData.forEach(row => {
+                const customer = row.customer_name;
+                if (customer && customer.trim() && customer.toUpperCase() !== 'TBA') {
+                    customerTotals[customer] = (customerTotals[customer] || 0) + 1;
+                }
+            });
+
+            // Get Top 10 Customers
+            const sortedCustomers = Object.entries(customerTotals)
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 10);
+
+            // CHART 1: Monthly Trend
+            const monthlyCtx = document.getElementById('monthlyTrendChart')?.getContext('2d');
+            if (monthlyCtx) {
+                if (monthlyTrendChart) monthlyTrendChart.destroy();
+
+                monthlyTrendChart = new Chart(monthlyCtx, {
+                    type: 'line',
+                    data: {
+                        labels: sortedMonths,
+                        datasets: [{
+                            label: 'Orders',
+                            data: monthValues,
+                            borderColor: '#3b82f6',
+                            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                            borderWidth: 3,
+                            fill: true,
+                            tension: 0.4,
+                            pointBackgroundColor: monthColors,
+                            pointBorderColor: '#fff',
+                            pointBorderWidth: 2,
+                            pointRadius: 6,
+                            pointHoverRadius: 8
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: {
+                                backgroundColor: 'rgba(0,0,0,0.8)',
+                                padding: 12,
+                                callbacks: { label: (ctx) => `${ctx.parsed.y} orders` }
+                            }
+                        },
+                        scales: {
+                            y: { beginAtZero: true, grid: { color: '#f1f5f9' } },
+                            x: { grid: { display: false } }
+                        }
+                    }
+                });
+            }
+
+            // CHART 2: Top 10 Customers
+            const topCtx = document.getElementById('topCustomersChart')?.getContext('2d');
+            if (topCtx) {
+                if (topCustomersChart) topCustomersChart.destroy();
+
+                const gradient = topCtx.createLinearGradient(0, 0, 500, 0);
+                gradient.addColorStop(0, '#3b82f6');
+                gradient.addColorStop(1, '#8b5cf6');
+
+                topCustomersChart = new Chart(topCtx, {
+                    type: 'bar',
+                    data: {
+                        labels: sortedCustomers.map(c => c[0].length > 25 ? c[0].substring(0, 22) + '...' : c[0]),
+                        datasets: [{
+                            label: 'Orders',
+                            data: sortedCustomers.map(c => c[1]),
+                            backgroundColor: gradient,
+                            borderRadius: 6,
+                            barThickness: 30
+                        }]
+                    },
+                    options: {
+                        indexAxis: 'y',
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: {
+                                backgroundColor: 'rgba(0,0,0,0.8)',
+                                padding: 12,
+                                callbacks: { label: (ctx) => `${ctx.parsed.x} orders` }
+                            }
+                        },
+                        scales: {
+                            x: { beginAtZero: true, grid: { color: '#f1f5f9' } },
+                            y: { grid: { display: false } }
+                        }
+                    }
+                });
+            }
+
+            // CHART 3: Customer Concentration (Donut Chart)
+            const concentrationCtx = document.getElementById('concentrationChart')?.getContext('2d');
+            if (concentrationCtx) {
+                // Calculate concentration
+                const top10Total = sortedCustomers.slice(0, 10).reduce((sum, c) => sum + c[1], 0);
+                const othersTotal = sortedCustomers.slice(10).reduce((sum, c) => sum + c[1], 0);
+                const grandTotal = top10Total + othersTotal;
+
+                const top10Percentage = grandTotal > 0 ? ((top10Total / grandTotal) * 100).toFixed(1) : 0;
+                const othersPercentage = grandTotal > 0 ? ((othersTotal / grandTotal) * 100).toFixed(1) : 0;
+
+                // Risk assessment
+                let riskLevel = '';
+                let riskColor = '';
+                let riskMessage = '';
+
+                if (top10Percentage >= 95) {
+                    riskLevel = '⚠️ HIGH RISK';
+                    riskColor = 'text-red-700 bg-red-50';
+                    riskMessage = `${top10Percentage}% orders dari hanya 10 customers! Diversifikasi customer URGENT diperlukan.`;
+                } else if (top10Percentage >= 80) {
+                    riskLevel = '⚡ MODERATE RISK';
+                    riskColor = 'text-orange-700 bg-orange-50';
+                    riskMessage = `${top10Percentage}% orders dari Top 10. Customer acquisition recommended untuk reduce dependency.`;
+                } else if (top10Percentage >= 60) {
+                    riskLevel = '✅ HEALTHY';
+                    riskColor = 'text-green-700 bg-green-50';
+                    riskMessage = `${top10Percentage}% dari Top 10, ${othersPercentage}% dari others. Distribusi cukup baik & sustainable.`;
+                } else {
+                    riskLevel = '🎉 EXCELLENT';
+                    riskColor = 'text-blue-700 bg-blue-50';
+                    riskMessage = `Revenue spread sangat merata (${top10Percentage}% Top 10). Low dependency risk, excellent diversification!`;
+                }
+
+                // Update insight message
+                const insightElement = document.getElementById('concentration-insight');
+                if (insightElement) {
+                    insightElement.innerHTML = `<strong>${riskLevel}:</strong> ${riskMessage}`;
+                    insightElement.className = `text-xs font-medium p-3 rounded-lg ${riskColor}`;
+                }
+
+                if (concentrationChart) concentrationChart.destroy();
+
+                concentrationChart = new Chart(concentrationCtx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: [`Top 10 Customers (${top10Percentage}%)`, `Others (${othersPercentage}%)`],
+                        datasets: [{
+                            data: [top10Total, othersTotal],
+                            backgroundColor: ['#3b82f6', '#e2e8f0'],
+                            borderWidth: 0,
+                            hoverOffset: 15
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: true,
+                        plugins: {
+                            legend: {
+                                position: 'bottom',
+                                labels: {
+                                    font: { size: 13, weight: 'bold' },
+                                    padding: 15,
+                                    usePointStyle: true
+                                }
+                            },
+                            tooltip: {
+                                backgroundColor: 'rgba(0,0,0,0.8)',
+                                padding: 12,
+                                callbacks: {
+                                    label: (ctx) => `${ctx.label}: ${ctx.parsed} orders`
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            // CHART 4: FULL BREAKDOWN (Multi-Page Split Strategy)
+            // Canvas cannot stick across pages, so we must split data into chunks (e.g. 25 customers per chart)
+            const fullContainer = document.getElementById('full-chart-container');
+            if (fullContainer) {
+                fullContainer.innerHTML = ''; // Clear previous
+
+                // 1. Process Data
+                const customerMonthlyData = {};
+                const allCustomers = new Set();
+                detailData.forEach(row => {
+                    const customer = row.customer_name;
+                    if (customer && customer.trim() && customer.toUpperCase() !== 'TBA') {
+                        allCustomers.add(customer);
+                        let d = row.etd || row.order_date;
+                        if (d && d !== 'NaT') {
+                            const dateObj = new Date(d);
+                            if (!isNaN(dateObj)) {
+                                const monthNum = dateObj.getMonth() + 1;
+                                if (!customerMonthlyData[customer]) customerMonthlyData[customer] = {};
+                                customerMonthlyData[customer][monthNum] = (customerMonthlyData[customer][monthNum] || 0) + 1;
+                            }
+                        }
+                    }
+                });
+
+                const sortedAllCustomers = Array.from(allCustomers).sort((a, b) => {
+                    const totalA = Object.values(customerMonthlyData[a] || {}).reduce((sum, v) => sum + v, 0);
+                    const totalB = Object.values(customerMonthlyData[b] || {}).reduce((sum, v) => sum + v, 0);
+                    return totalB - totalA;
+                });
+
+                // 2. Prepare Datasets (12 months)
+                const monthLabels = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+                const datasets = [];
+
+                for (let i = 1; i <= 12; i++) {
+                    const data = sortedAllCustomers.map(cust => customerMonthlyData[cust]?.[i] || 0);
+                    datasets.push({
+                        label: monthLabels[i - 1],
+                        data: data,
+                        backgroundColor: excelMonthColors[i],
+                        stack: 'Stack 0',
+                    });
+                }
+
+                // 3. Dynamic Height Adjustment (One Huge Chart)
+                const rowHeight = 35;
+                const chartHeight = Math.max(500, sortedAllCustomers.length * rowHeight);
+                fullContainer.innerHTML = ''; // Clear previous split chunks
+
+                // Create single canvas
+                const canvas = document.createElement('canvas'); // Re-create canvas
+                canvas.id = 'fullBreakdownChart';
+                fullContainer.style.height = `${chartHeight}px`;
+                fullContainer.appendChild(canvas);
+
+                if (fullBreakdownChart) fullBreakdownChart.destroy();
+
+                fullBreakdownChart = new Chart(canvas.getContext('2d'), {
+                    type: 'bar',
+                    data: {
+                        labels: sortedAllCustomers.map(c => c.length > 30 ? c.substring(0, 27) + '...' : c),
+                        datasets: datasets
+                    },
+                    options: {
+                        indexAxis: 'y',
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            title: {
+                                display: true,
+                                text: 'Full Monthly Breakdown by Customer (All Data)',
+                                font: { size: 16 }
+                            },
+                            tooltip: {
+                                mode: 'index',
+                                intersect: false,
+                            },
+                            legend: {
+                                position: 'top',
+                            }
+                        },
+                        scales: {
+                            x: {
+                                stacked: true,
+                                beginAtZero: true
+                            },
+                            y: {
+                                stacked: true,
+                                ticks: {
+                                    autoSkip: false, // SHOW ALL LABELS
+                                    font: { size: 11 }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        }
+
+        function renderGenericTable(sheetName) {
+            const data = allSheetsData[sheetName];
+            const thead = document.getElementById('generic-header');
+            const tbody = document.getElementById('generic-body');
+
+            thead.innerHTML = '';
+            tbody.innerHTML = '';
+
+            if (!data || data.length === 0) {
+                tbody.innerHTML = '<tr><td class="p-4 text-center text-slate-400">No Data in this sheet</td></tr>';
+                return;
+            }
+
+            // Since we used header=None, keys are integers "0", "1", "2"...
+            const numCols = Object.keys(data[0]).length; // Rough count
+
+            // Render Headers A, B, C... (Excel Style) to avoid "Unnamed"
+            let headerHtml = '<th class="px-4 py-2 border-b text-xs uppercase bg-slate-100 w-10">#</th>';
+            for (let i = 0; i < numCols; i++) {
+                // Convert 0 -> A, 1 -> B logic
+                const letter = String.fromCharCode(65 + i);
+                headerHtml += `<th class="px-4 py-2 border-b text-xs text-center font-bold bg-slate-50 text-slate-400">${letter}</th>`;
+            }
+            thead.innerHTML = headerHtml;
+
+            // Body
+            data.forEach((row, idx) => {
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-50';
+
+                // Row Number
+                let rowHtml = `<td class="px-2 py-1 border-b text-xs font-mono text-slate-300 text-center bg-slate-50">${idx + 1}</td>`;
+
+                for (let i = 0; i < numCols; i++) {
+                    const val = row[i]; // Access by integer key
+                    const display = (val === null || val === undefined) ? '' : val;
+
+                    // Simple styling: text-right for numbers
+                    const isNum = !isNaN(parseFloat(display)) && isFinite(display);
+                    const align = isNum ? 'text-right' : 'text-left';
+
+                    rowHtml += `<td class="px-4 py-1 border-b text-xs text-slate-600 ${align} border-r border-slate-100 last:border-0 truncate max-w-[200px]" title="${display}">${display}</td>`;
+                }
+                tr.innerHTML = rowHtml;
+                tbody.appendChild(tr);
+            });
+
+            document.getElementById('row-count').innerText = data.length;
+        }
+
+        // --- CORE LOGIC (Formulas) ---
+        function recalculateAll() {
+            // NULL SAFETY: Handle empty or undefined data
+            if (!globalData || globalData.length === 0) {
+                console.log('⚠️ No data to recalculate');
+                filterTable(); // Still render empty table
+                return;
+            }
+
+            const rate = parseFloat(document.getElementById('rate-input').value) || 7.1;
+
+            globalData.forEach(row => {
+                // 1. Calculate ETD (If Order Date exists) logic: Date + 4 days
+                // Note: The preloaded data already has 'etd' from Excel. 
+                // But if we want to be strict about the formula:
+                if (row.order_date && (!row.etd || row.etd === 'NaT')) {
+                    const d = new Date(row.order_date);
+                    if (!isNaN(d)) {
+                        d.setDate(d.getDate() + 4);
+                        row.etd = d.toISOString().split('T')[0];
+                    }
+                }
+
+                // 2. Amount Math
+                const usd = parseFloat(row.order_amount) || 0;
+                const incentiveRate = parseFloat(row.incentive_rate) || 0;
+
+                // Formula: RMB = USD * Rate
+                row.rmb_amount = (usd * rate).toFixed(2);
+
+                // Formula: Incentive = RMB * Rate
+                row.incentive_amount = (row.rmb_amount * incentiveRate).toFixed(2);
+            });
+
+            // Re-sort and Render
+            sortData();
+        }
+
+        function sortData() {
+            const mode = document.getElementById('sort-select').value;
+
+            globalData.sort((a, b) => {
+                if (mode === 'etd_asc') {
+                    // Dates might be null, push to end
+                    if (!a.etd) return 1;
+                    if (!b.etd) return -1;
+                    return new Date(a.etd) - new Date(b.etd);
+                }
+                if (mode === 'etd_desc') return new Date(b.etd) - new Date(a.etd);
+                if (mode === 'amount_desc') return (b.order_amount || 0) - (a.order_amount || 0);
+                return 0;
+            });
+
+            filterTable();
+        }
+
+        function filterTable() {
+            const q = document.getElementById('search-input').value.toLowerCase();
+
+            filteredData = globalData.filter(row => {
+                const searchStr = (
+                    (row.customer_name || '') + ' ' +
+                    (row.item_code || '') + ' ' +
+                    (row.pi_no || '')
+                ).toLowerCase();
+                return searchStr.includes(q);
+            });
+
+            renderTable();
+            updateStats();
+        }
+
+        function renderTable() {
+            const tbody = document.getElementById('table-body');
+            tbody.innerHTML = '';
+
+            filteredData.forEach((row, index) => {
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-blue-50 transition-colors group';
+
+                // Format Currency
+                const fmtUSD = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(v || 0);
+                // Custom RMB format
+                const fmtRMB = (v) => '¥ ' + new Intl.NumberFormat('zh-CN').format(v || 0);
+
+                tr.innerHTML = `
+                    <td class="px-4 py-3 font-mono text-xs text-slate-400">${index + 1}</td>
+                    <td class="px-4 py-3 font-medium text-slate-600">${row.sales_person || '-'}</td>
+                    <td class="px-4 py-3 text-xs text-slate-500">${row.month || '-'}</td>
+                    <td class="px-4 py-3 text-blue-600 font-bold">${row.etd || '-'}</td>
+                    <td class="px-4 py-3 font-bold text-slate-700">${row.customer_name || '-'}</td>
+                    <td class="px-4 py-3 text-xs text-slate-500">${row.pi_no || '-'}</td>
+                    <td class="px-4 py-3 text-xs font-mono bg-slate-50 rounded">${row.item_code || '-'}</td>
+                    <td class="px-4 py-3 text-right font-mono">${row.qty || 0}</td>
+                    <td class="px-4 py-3 text-xs text-slate-400">${row.unit || '-'}</td>
+                    <td class="px-4 py-3 text-xs text-slate-600">${row.buyer || '-'}</td>
+                    <td class="px-4 py-3 text-right font-mono text-xs">${row.price || 0}</td>
+                    <td class="px-4 py-3 text-xs text-slate-400">${row.currency || '-'}</td>
+                    <td class="px-4 py-3 text-right font-mono font-bold">${fmtUSD(row.order_amount)}</td>
+                    <td class="px-4 py-3 text-right font-mono text-yellow-700 bg-yellow-50/50 group-hover:bg-yellow-100">${fmtRMB(row.rmb_amount)}</td>
+                    <td class="px-4 py-3 text-xs text-slate-600">${row.category || '-'}</td>
+                    <td class="px-4 py-3 text-xs text-slate-400">${row.nomination || '-'}</td>
+                    <td class="px-4 py-3 text-right font-mono text-xs">${row.incentive_rate || '-'}</td>
+                    <td class="px-4 py-3 text-right font-mono text-green-700 bg-green-50/50 group-hover:bg-green-100">${fmtRMB(row.incentive_amount)}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            document.getElementById('row-count').innerText = filteredData.length;
+        }
+
+        function updateStats() {
+            const totalDocs = filteredData.length;
+            const totalUSD = filteredData.reduce((acc, r) => acc + (parseFloat(r.order_amount) || 0), 0);
+
+            // Calculate Customer Insights
+            const uniqueCustomers = new Set(filteredData.map(r => r.customer_name).filter(c => c && c.trim())).size;
+            const uniqueBuyers = new Set(filteredData.map(r => r.buyer).filter(b => b && b.trim())).size;
+
+            // Find Top Customer by Revenue (exclude placeholders)
+            const customerRevenue = {};
+            const placeholders = ['TBA', 'N/A', 'NA', 'UNKNOWN', '-', 'PENDING', 'TBD', 'TO BE ASSIGNED'];
+
+            filteredData.forEach(r => {
+                const customer = r.customer_name;
+                const amount = parseFloat(r.order_amount) || 0;
+                if (customer && customer.trim()) {
+                    // Skip placeholder names
+                    const isPlaceholder = placeholders.some(p => customer.toUpperCase().includes(p));
+                    if (!isPlaceholder) {
+                        customerRevenue[customer] = (customerRevenue[customer] || 0) + amount;
+                    }
+                }
+            });
+
+            let topCustomer = '-';
+            let topAmount = 0;
+            for (const [customer, revenue] of Object.entries(customerRevenue)) {
+                if (revenue > topAmount) {
+                    topAmount = revenue;
+                    topCustomer = customer;
+                }
+            }
+
+            // Update existing stats
+            document.getElementById('stat-count').innerText = totalDocs;
+            document.getElementById('stat-usd').innerText = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(totalUSD);
+
+            // Update customer insights stats
+            document.getElementById('stat-customers').innerText = uniqueCustomers;
+            document.getElementById('stat-buyers').innerText = uniqueBuyers;
+            document.getElementById('stat-top-customer').innerText = topCustomer.length > 25 ? topCustomer.substring(0, 22) + '...' : topCustomer;
+            document.getElementById('stat-top-amount').innerText = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(topAmount);
+        }
+
+        // --- FILE UPLOAD LOGIC ---
+        // --- FILE UPLOAD LOGIC ---
+        function handleFileUpload(input) {
+            const file = input.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array' });
+
+                let detailFound = false;
+
+                // Iterate ALL Sheets
+                workbook.SheetNames.forEach(sheetName => {
+                    const worksheet = workbook.Sheets[sheetName];
+                    const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 }); // Header 1 = Array of Arrays
+
+                    if (jsonData.length === 0) return;
+
+                    // CHECK IF THIS IS THE 'DETAIL' SHEET
+                    // We detect by checking headers for 'ETD' or 'SALES' similar to before
+                    let isDetail = sheetName.toUpperCase().includes('DETAIL');
+
+                    // Logic to Parse DETAIL
+                    if (isDetail) {
+                        detailFound = true;
+
+                        // 1. Find Header Row
+                        let headerRowIdx = -1;
+                        for (let i = 0; i < Math.min(50, jsonData.length); i++) {
+                            const row = jsonData[i];
+                            for (let c = 0; c < row.length; c++) {
+                                const cell = String(row[c]).toUpperCase();
+                                if (cell.includes('ETD') || cell.includes('ESTIMATE')) {
+                                    headerRowIdx = i;
+                                    break;
+                                }
+                            }
+                            if (headerRowIdx !== -1) break;
+                        }
+
+                        if (headerRowIdx !== -1) {
+                            const headerRow = jsonData[headerRowIdx];
+                            let colMap = {};
+
+                            headerRow.forEach((h, idx) => {
+                                const txt = String(h).toUpperCase();
+                                // STANDARD ENGLISH MAP
+                                if (txt.includes('SALES')) colMap[idx] = 'sales_person';
+                                else if (txt.includes('ETD')) colMap[idx] = 'etd';
+                                else if (txt.includes('CUSTOMER')) colMap[idx] = 'customer_name';
+                                else if (txt.includes('ITEM')) colMap[idx] = 'item_code';
+                                else if (txt.includes('PI NO')) colMap[idx] = 'pi_no';
+                                else if (txt.includes('ORDER AMOUNT')) colMap[idx] = 'order_amount';
+                                else if (txt.includes('INCENTIVE AMOUNT')) colMap[idx] = 'incentive_amount';
+                                else if (txt.includes('QTY')) colMap[idx] = 'qty';
+                                else if (txt.includes('INCENTIVE RATE')) colMap[idx] = 'incentive_rate';
+                                else if (txt.includes('DATE') && !colMap[idx]) colMap[idx] = 'order_date';
+
+                                // CHINESE / RAW SYSTEM MAP (Heuristic)
+                                else if (txt.includes('订单') || txt.includes('ORDER NO')) colMap[idx] = 'pi_no'; // Order No
+                                else if (txt.includes('日期') || txt.includes('DATE')) colMap[idx] = 'order_date'; // Date
+                                else if (txt.includes('客户') || txt.includes('CLIENT')) colMap[idx] = 'customer_name'; // Client
+                                else if (txt.includes('金额') || txt.includes('AMOUNT')) colMap[idx] = 'order_amount'; // Amount
+                                else if (txt.includes('数量') || txt.includes('QTY')) colMap[idx] = 'qty'; // Qty
+                                else if (txt.includes('业务') || txt.includes('SALES')) colMap[idx] = 'sales_person'; // Salesman
+                            });
+
+                            const newData = [];
+                            for (let i = headerRowIdx + 1; i < jsonData.length; i++) {
+                                const row = jsonData[i];
+                                if (!row || row.length === 0) continue;
+                                let obj = {};
+                                for (const [idx, key] of Object.entries(colMap)) {
+                                    obj[key] = row[idx];
+                                }
+
+                                // Quick Date Fix (Excel Serial)
+                                ['etd', 'order_date'].forEach(k => {
+                                    if (typeof obj[k] === 'number') {
+                                        // JS Date from Excel Serial (approx)
+                                        const d = new Date(Math.round((obj[k] - 25569) * 86400 * 1000));
+                                        obj[k] = d.toISOString().split('T')[0];
+                                    }
+                                });
+
+                                newData.push(obj);
+                            }
+
+                            // Update Global Logic
+                            allSheetsData['DETAIL'] = newData;
+                            globalData = newData;
+                        }
+                    } else {
+                        // GENERIC PARSE (Grid)
+                        // Just filter out empty rows
+                        const gridData = jsonData.filter(row => row && row.length > 0);
+                        // Convert to Objects with index keys '0', '1', '2' for renderGenericTable
+                        const objData = gridData.map(row => {
+                            let obj = {};
+                            row.forEach((val, i) => obj[i] = val);
+                            return obj;
+                        });
+
+                        allSheetsData[sheetName] = objData;
+                    }
+                });
+
+                // Post-Process
+                renderTabs(); // Re-render tabs in case sheet names changed
+
+                if (detailFound) {
+                    // Stay on DETAIL or switch to it
+                    switchTab('DETAIL');
+                } else {
+                    switchTab(workbook.SheetNames[0]);
+                }
+
+                alert("File Full Update Success! All sheets refreshed.");
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function exportToExcel() {
+            // 1. SORT BY ETD (EARLIEST FIRST)
+            const dataToExport = [...filteredData].sort((a, b) => {
+                if (!a.etd) return 1;
+                if (!b.etd) return -1;
+                return new Date(a.etd) - new Date(b.etd);
+            });
+
+            // 2. PREPARE DATA WITH PROPER COLUMN ORDER
+            const exportData = dataToExport.map((row, idx) => ({
+                'No': idx + 1,
+                'Sales': row.sales_person || '-',
+                'Month': row.month || '-',
+                'ETD': row.etd || '-',
+                'Customer': row.customer_name || '-',
+                'PI No': row.pi_no || '-',
+                'Item Code': row.item_code || '-',
+                'Qty': row.qty || 0,
+                'Unit': row.unit || '-',
+                'Buyer': row.buyer || '-',
+                'Price': row.price || 0,
+                'Currency': row.currency || '-',
+                'Order Amount (USD)': parseFloat(row.order_amount) || 0,
+                'RMB Amount': parseFloat(row.rmb_amount) || 0,
+                'Category': row.category || '-',
+                'Nomination': row.nomination || '-',
+                'Incentive Rate': row.incentive_rate || '-',
+                'Incentive (RMB)': parseFloat(row.incentive_amount) || 0
+            }));
+
+            // 3. CREATE WORKSHEET
+            const ws = XLSX.utils.json_to_sheet(exportData);
+
+            // 4. APPLY PROFESSIONAL STYLING
+
+            // Get worksheet range
+            const range = XLSX.utils.decode_range(ws['!ref']);
+
+            // Define column widths (auto-fit based on content)
+            const colWidths = [
+                { wch: 5 },   // No
+                { wch: 12 },  // Sales
+                { wch: 10 },  // Month
+                { wch: 12 },  // ETD
+                { wch: 25 },  // Customer
+                { wch: 15 },  // PI No
+                { wch: 15 },  // Item Code
+                { wch: 8 },   // Qty
+                { wch: 8 },   // Unit
+                { wch: 15 },  // Buyer
+                { wch: 10 },  // Price
+                { wch: 8 },   // Currency
+                { wch: 18 },  // Order Amount USD
+                { wch: 16 },  // RMB Amount
+                { wch: 12 },  // Category
+                { wch: 12 },  // Nomination
+                { wch: 14 },  // Incentive Rate
+                { wch: 16 }   // Incentive RMB
+            ];
+            ws['!cols'] = colWidths;
+
+            // Style each cell
+            for (let R = range.s.r; R <= range.e.r; R++) {
+                for (let C = range.s.c; C <= range.e.c; C++) {
+                    const cellAddress = XLSX.utils.encode_cell({ r: R, c: C });
+                    if (!ws[cellAddress]) continue;
+
+                    // Initialize cell style
+                    if (!ws[cellAddress].s) ws[cellAddress].s = {};
+
+                    // HEADER ROW (Row 0)
+                    if (R === 0) {
+                        ws[cellAddress].s = {
+                            fill: { fgColor: { rgb: "1E40AF" } },  // Blue background
+                            font: { bold: true, color: { rgb: "FFFFFF" }, sz: 11 },  // White bold text
+                            alignment: { horizontal: "center", vertical: "center" },
+                            border: {
+                                top: { style: "thin", color: { rgb: "000000" } },
+                                bottom: { style: "thin", color: { rgb: "000000" } },
+                                left: { style: "thin", color: { rgb: "000000" } },
+                                right: { style: "thin", color: { rgb: "000000" } }
+                            }
+                        };
+                    }
+                    // DATA ROWS (Zebra striping)
+                    else {
+                        const isEvenRow = R % 2 === 0;
+                        ws[cellAddress].s = {
+                            fill: { fgColor: { rgb: isEvenRow ? "EFF6FF" : "FFFFFF" } },  // Light blue / white
+                            font: { sz: 10 },
+                            alignment: {
+                                horizontal: (C === 0 || C >= 7 && C <= 8 || C === 10 || C >= 12) ? "right" : "left",
+                                vertical: "center"
+                            },
+                            border: {
+                                top: { style: "thin", color: { rgb: "E2E8F0" } },
+                                bottom: { style: "thin", color: { rgb: "E2E8F0" } },
+                                left: { style: "thin", color: { rgb: "E2E8F0" } },
+                                right: { style: "thin", color: { rgb: "E2E8F0" } }
+                            }
+                        };
+
+                        // Apply number formatting
+                        // Order Amount USD (Column 12)
+                        if (C === 12) {
+                            ws[cellAddress].z = '"$"#,##0.00';
+                        }
+                        // RMB Amount (Column 13) & Incentive RMB (Column 17)
+                        else if (C === 13 || C === 17) {
+                            ws[cellAddress].z = '"¥"#,##0.00';
+                        }
+                        // Qty (Column 7)
+                        else if (C === 7) {
+                            ws[cellAddress].z = '#,##0';
+                        }
+                        // ETD Date (Column 3)
+                        else if (C === 3) {
+                            ws[cellAddress].s.font = { ...ws[cellAddress].s.font, color: { rgb: "1E40AF" }, bold: true };
+                        }
+                    }
+                }
+            }
+
+            // 5. CREATE WORKBOOK & GENERATE FILENAME WITH TIMESTAMP
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "DETAIL");
+
+            // Generate timestamp: YYYYMMDD_HHMMSS
+            const now = new Date();
+            const timestamp = now.getFullYear() +
+                String(now.getMonth() + 1).padStart(2, '0') +
+                String(now.getDate()).padStart(2, '0') + '_' +
+                String(now.getHours()).padStart(2, '0') +
+                String(now.getMinutes()).padStart(2, '0') +
+                String(now.getSeconds()).padStart(2, '0');
+
+            const filename = `DETAIL_Sorted_ETD_${timestamp}.xlsx`;
+
+            // 6. DOWNLOAD FILE
+            XLSX.writeFile(wb, filename);
+        }
+
+        // ======= MASTER FILE CN IMPORT FUNCTIONS =======
+
+        let tempImportData = null; // Temporary storage for preview
+        let tempWorkbook = null; // Store workbook for sheet selection
+
+        function triggerMasterImport() {
+            document.getElementById('master-file-input').click();
+        }
+
+        function handleMasterFileImport(input) {
+            const file = input.files[0];
+            input.value = ''; // Reset
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+
+                    console.log('📂 Sheets in Master File:', workbook.SheetNames);
+
+                    // Find sheets with substantial data
+                    const viableSheets = [];
+                    for (const sheetName of workbook.SheetNames) {
+                        const ws = workbook.Sheets[sheetName];
+                        const jsonData = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null });
+
+                        if (jsonData.length > 10) {
+                            viableSheets.push({
+                                name: sheetName,
+                                rowCount: jsonData.length,
+                                sheet: ws
+                            });
+                        }
+                    }
+
+                    if (viableSheets.length === 0) {
+                        alert('❌ Tidak menemukan sheet dengan data. Pastikan File Master memiliki data yang cukup.');
+                        return;
+                    }
+
+                    // Store workbook and sheets for later use
+                    tempWorkbook = workbook;
+                    tempSheets = viableSheets; // Store for index-based selection
+
+                    // If multiple sheets, let user choose
+                    if (viableSheets.length > 1) {
+                        showSheetSelection(viableSheets);
+                    } else {
+                        // Only one sheet, proceed directly
+                        processSheetData(viableSheets[0].name, viableSheets[0].sheet);
+                    }
+
+                } catch (err) {
+                    console.error('Error importing Master File:', err);
+                    alert('❌ Error membaca File Master: ' + err.message);
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function showSheetSelection(sheets) {
+            const sheetList = sheets.map((s, idx) =>
+                `<div class="p-3 border rounded hover:bg-blue-50 cursor-pointer transition" onclick="selectSheetByIndex(${idx})">
+                    <p class="font-bold text-gray-800">${s.name}</p>
+                    <p class="text-xs text-gray-500">${s.rowCount} rows</p>
+                </div>`
+            ).join('');
+
+            const html = `
+                <div class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" id="sheet-selector-modal">
+                    <div class="bg-white rounded-xl shadow-2xl max-w-md w-full p-6">
+                        <h3 class="text-lg font-bold text-gray-800 mb-3">📋 Pilih Sheet untuk Import</h3>
+                        <p class="text-sm text-gray-600 mb-4">File Master memiliki ${sheets.length} sheets. Pilih sheet yang ingin di-import:</p>
+                        <div class="space-y-2">
+                            ${sheetList}
+                        </div>
+                        <button onclick="closeSheetSelector()" class="mt-4 w-full px-4 py-2 bg-slate-200 text-slate-700 rounded-lg hover:bg-slate-300">Batal</button>
+                    </div>
+                </div>`;
+
+            document.body.insertAdjacentHTML('beforeend', html);
+        }
+
+        window.selectSheet = function (sheetName) {
+            closeSheetSelector();
+            if (tempWorkbook && tempWorkbook.Sheets[sheetName]) {
+                processSheetData(sheetName, tempWorkbook.Sheets[sheetName]);
+            }
+        };
+
+        window.selectSheetByIndex = function (idx) {
+            if (!tempSheets || !tempSheets[idx]) {
+                console.error('Invalid sheet index:', idx);
+                alert('❌ Error: Invalid sheet selection');
+                return;
+            }
+            const sheet = tempSheets[idx];
+            closeSheetSelector();
+            processSheetData(sheet.name, sheet.sheet);
+        };
+
+        window.closeSheetSelector = function () {
+            const modal = document.getElementById('sheet-selector-modal');
+            if (modal) modal.remove();
+            tempWorkbook = null;
+        };
+
+        function processSheetData(sheetName, targetSheet) {
+            console.log('✅ Using sheet:', sheetName);
+
+            // Convert to array of arrays
+            const rawData = XLSX.utils.sheet_to_json(targetSheet, { header: 1, defval: null });
+
+            // Find header row by looking for Chinese keywords
+            let headerRowIdx = -1;
+            const chineseKeywords = ['订单', '客户', 'ETD', '业务', '产品', '数量', '金额', '月度'];
+
+            for (let i = 0; i < Math.min(20, rawData.length); i++) {
+                const row = rawData[i];
+                const rowStr = row.map(c => String(c || '')).join(' ');
+
+                // Check if this row contains Chinese keywords
+                if (chineseKeywords.some(kw => rowStr.includes(kw)) || rowStr.includes('ETD')) {
+                    headerRowIdx = i;
+                    console.log('🎯 Found header at row:', i, row);
+                    break;
+                }
+            }
+
+            if (headerRowIdx === -1) {
+                alert('❌ Tidak dapat menemukan header row. Pastikan file mengandung kolom ETD, 客户, 订单, dll.');
+                return;
+            }
+
+            // Parse data using detected header
+            const headers = rawData[headerRowIdx];
+            const parsedData = parseMasterFileData(rawData, headerRowIdx, headers);
+
+            if (parsedData.length === 0) {
+                alert('❌ Tidak ada data valid yang ditemukan di File Master.');
+                return;
+            }
+
+            console.log('✅ Parsed', parsedData.length, 'rows from sheet:', sheetName);
+
+            // Store and show preview
+            tempImportData = parsedData;
+            showImportPreview(parsedData, sheetName);
+        }
+
+        function parseMasterFileData(rawData, headerRowIdx, headers) {
+            const result = [];
+
+            // Create column map (flexible Chinese header detection)
+            const colMap = {};
+            headers.forEach((h, idx) => {
+                if (!h) return;
+                const header = String(h).toUpperCase();
+
+                // Map Chinese/English headers to internal keys
+                if (header.includes('业务') || header.includes('SALES')) colMap[idx] = 'sales_person';
+                else if (header.includes('月度') || header.includes('MONTH')) colMap[idx] = 'month';
+                else if (header.includes('ETD') || header.includes('预计')) colMap[idx] = 'etd';
+                // CRITICAL FIX: Strict customer name detection (exclude COLOR, ITEM, PRODUCT columns)
+                else if ((header.includes('客户') || header.includes('CUSTOMER')) &&
+                    !header.includes('COLOR') &&
+                    !header.includes('ITEM') &&
+                    !header.includes('产品') &&
+                    !header.includes('颜色') &&
+                    !header.includes('编号')) {
+                    // Only map if not already mapped (prioritize first occurrence)
+                    if (!Object.values(colMap).includes('customer_name')) {
+                        colMap[idx] = 'customer_name';
+                    }
+                }
+                else if (header.includes('合同') || header.includes('PI NO') || header.includes('ORDER NO')) colMap[idx] = 'pi_no';
+                else if (header.includes('产品') || header.includes('ITEM CODE') || header.includes('编号')) colMap[idx] = 'item_code';
+                // CRITICAL FIX: Prioritize main qty column (数量QTY) over specific qty types
+                else if ((header.includes('数量') && header.includes('QTY')) || (header === '数量' && !colMap.hasOwnProperty('qty'))) {
+                    colMap[idx] = 'qty'; // Main qty column
+                }
+                else if (header.includes('单位') || header.includes('UNIT')) colMap[idx] = 'unit';
+                else if (header.includes('买家') || header.includes('BUYER')) colMap[idx] = 'buyer';
+                else if (header.includes('单价') || header.includes('PRICE')) colMap[idx] = 'price';
+                else if (header.includes('币别') || header.includes('CURRENCY')) colMap[idx] = 'currency';
+                // CRITICAL FIX: Check for Amount keywords more flexibly
+                else if ((header.includes('金额') || header.includes('AMOUNT')) && !header.includes('本币') && !header.includes('RMB')) {
+                    colMap[idx] = 'order_amount'; // Order Amount / 订单金额 / 合同金额
+                }
+                else if (header.includes('本币') || header.includes('RMB')) colMap[idx] = 'rmb_amount';
+            });
+
+            console.log('📋 Column Map:', colMap);
+            console.log('📊 Headers detected:', headers);
+            console.log('📝 First data row sample:', rawData[headerRowIdx + 1]);
+
+            // Parse data rows
+            for (let i = headerRowIdx + 1; i < rawData.length; i++) {
+                const row = rawData[i];
+                if (!row || row.length === 0) continue;
+
+                const obj = {};
+
+                // Map columns
+                for (const [idx, key] of Object.entries(colMap)) {
+                    let val = row[idx];
+
+                    // Handle dates (Excel serial or Date object)
+                    if ((key === 'etd' || key === 'order_date') && val) {
+                        if (typeof val === 'number') {
+                            const d = new Date(Math.round((val - 25569) * 86400 * 1000));
+                            obj[key] = d.toISOString().split('T')[0];
+                        } else if (val instanceof Date) {
+                            obj[key] = val.toISOString().split('T')[0];
+                        } else {
+                            obj[key] = val;
+                        }
+                    } else {
+                        obj[key] = val;
+                    }
+                }
+
+                // Calculate month from ETD if not provided
+                if (obj.etd && !obj.month) {
+                    const d = new Date(obj.etd);
+                    if (!isNaN(d)) {
+                        obj.month = (d.getMonth() + 1) + '-' + d.getFullYear();
+                    }
+                }
+
+                // ⚠️ LEAVE MANUAL COLUMNS EMPTY (O, P, Q, R)
+                obj.category = ''; // Manual
+                obj.nomination = ''; // Manual
+                obj.incentive_rate = ''; // Manual
+                obj.incentive_amount = ''; // Manual (will be calculated after rate is entered)
+
+                // Only include rows with essential data
+                if (obj.customer_name || obj.pi_no || obj.etd) {
+                    result.push(obj);
+                }
+            }
+
+            return result;
+        }
+
+        function showImportPreview(data, sheetName = '') {
+            const previewDiv = document.getElementById('preview-content');
+            const sampleData = data.slice(0, 5); // Show first 5 rows
+
+            const sheetInfo = sheetName ? ` dari sheet <strong>${sheetName}</strong>` : '';
+
+            let html = `
+                <div class="mb-3 p-3 bg-blue-50 border border-blue-200 rounded">
+                    <p class="text-sm font-bold text-blue-800">✅ ${data.length} rows berhasil di-parse${sheetInfo}</p>
+                    <p class="text-xs text-blue-600 mt-1">Auto-detected Chinese headers dan mapping ke DETAIL structure</p>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-xs border-collapse">
+                        <thead class="bg-slate-100 text-slate-700">
+                            <tr>
+                                <th class="border px-2 py-1">No</th>
+                                <th class="border px-2 py-1 bg-blue-50">ETD</th>
+                                <th class="border px-2 py-1">Customer</th>
+                                <th class="border px-2 py-1">PI No</th>
+                                <th class="border px-2 py-1">Item Code</th>
+                                <th class="border px-2 py-1">Qty</th>
+                                <th class="border px-2 py-1">Amount (USD)</th>
+                                <th class="border px-2 py-1 bg-yellow-100 text-yellow-800">Category*</th>
+                                <th class="border px-2 py-1 bg-yellow-100 text-yellow-800">Nomination*</th>
+                            </tr>
+                        </thead>
+                        <tbody>`;
+
+            sampleData.forEach((row, idx) => {
+                html += `<tr class="hover:bg-slate-50">
+                    <td class="border px-2 py-1 text-center">${idx + 1}</td>
+                    <td class="border px-2 py-1 font-mono text-blue-600">${row.etd || '-'}</td>
+                    <td class="border px-2 py-1">${row.customer_name || '-'}</td>
+                    <td class="border px-2 py-1">${row.pi_no || '-'}</td>
+                    <td class="border px-2 py-1">${row.item_code || '-'}</td>
+                    <td class="border px-2 py-1 text-right">${row.qty || 0}</td>
+                    <td class="border px-2 py-1 text-right">${row.order_amount || 0}</td>
+                    <td class="border px-2 py-1 bg-yellow-50 text-center text-yellow-700"><em>(kosong)</em></td>
+                    <td class="border px-2 py-1 bg-yellow-50 text-center text-yellow-700"><em>(kosong)</em></td>
+                </tr>`;
+            });
+
+            html += `</tbody>
+                    </table>
+                </div>
+                <p class="text-xs text-slate-500 mt-2">* Kolom manual harus diisi setelah import</p>`;
+
+            previewDiv.innerHTML = html;
+
+            // Show modal
+            document.getElementById('import-modal').classList.remove('hidden');
+            lucide.createIcons(); // Refresh icons
+        }
+
+        function closeImportModal() {
+            document.getElementById('import-modal').classList.add('hidden');
+            tempImportData = null;
+        }
+
+        function confirmImport() {
+            if (!tempImportData || tempImportData.length === 0) {
+                alert('❌ Tidak ada data untuk di-import.');
+                closeImportModal();
+                return;
+            }
+
+            try {
+                const mode = document.querySelector('input[name="import-mode"]:checked').value;
+                const importCount = tempImportData.length; // Save count before clearing
+
+                if (mode === 'replace') {
+                    // Replace all data
+                    globalData = [...tempImportData]; // Clone to avoid reference issues
+                    allSheetsData['DETAIL'] = globalData;
+                    console.log('✅ Replaced data with', importCount, 'rows');
+                } else {
+                    // Append
+                    globalData = [...globalData, ...tempImportData];
+                    allSheetsData['DETAIL'] = globalData;
+                    console.log('✅ Appended', importCount, 'rows. Total:', globalData.length);
+                }
+
+                // Clear temp data first
+                const tempData = tempImportData;
+                tempImportData = null;
+
+                // Close modal before recalculating
+                closeImportModal();
+
+                // IMPORTANT: Switch to DETAIL tab to show data
+                switchTab('DETAIL');
+
+                // Recalculate formulas (RMB, Incentive based on rate)
+                recalculateAll();
+
+                // Debug: Check filtered data
+                console.log('📊 Current data count:', globalData.length);
+                console.log('🔍 Filtered data count:', filteredData.length);
+                console.log('📋 Table should now show imported data');
+
+                // Success message
+                alert(`✅ Import berhasil! ${importCount} rows telah di-import.\n\n⚠️ Jangan lupa mengisi kolom Category, Nomination, Incentive Rate secara manual (kolom O, P, Q, R).`);
+
+            } catch (err) {
+                console.error('Error during import confirmation:', err);
+                alert('❌ Error saat import: ' + err.message);
+                tempImportData = null;
+                closeImportModal();
+            }
+        }
+
+        // CLEAR ALL DATA FUNCTION
+        function clearAllData() {
+            if (!confirm('⚠️ Yakin mau hapus SEMUA data?\n\nData yang sudah di-import akan hilang.')) {
+                return;
+            }
+
+            // Clear all data
+            globalData = [];
+            allSheetsData = { 'DETAIL': [] }; // FIX: Initialize with empty array, not empty object
+            filteredData = [];
+
+            // Refresh UI
+            switchTab('DETAIL');
+
+            alert('✅ Semua data sudah di-reset!\n\nSilakan import File Master CN untuk mulai lagi.');
+            console.log('🗑️ All data cleared');
+        }
+
+
+    </script>
+
+    <footer class="mt-12 mb-6 text-center text-xs text-slate-400 no-print">
+        <p>@ 2026 ZenSheet</p>
+    </footer>
+</body>
+
+</html>
+```
